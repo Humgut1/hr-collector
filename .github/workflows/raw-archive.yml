@@ -1,0 +1,60 @@
+name: 미국 원문 한 달치 보관
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+# 매달 1일: 지난달 미국 공고 원문(Releases us-raw-YYYY-MM 의 하루치 묶음)을 us_raw_YYYY-MM.tar 하나로 합치고,
+# 허깅페이스 비공개 데이터셋에 us/YYYY-MM.parquet 로 올린다 (비밀값 HF_TOKEN 이 있을 때만). us/raw_store.py
+on:
+  schedule:
+    - cron: "0 1 1 * *"      # 매달 1일 01:00 UTC = 한국 10:00 (전날 22:00 UTC 미국 수집이 끝난 뒤)
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "합칠 달 (예: 2026-11). 비우면 지난달"
+        required: false
+        default: ""
+
+permissions:
+  contents: write            # Releases 올리기, git 에 들어 있던 달 빼기
+
+concurrency:
+  group: us-daily            # 미국 수집과 겹치지 않게
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pyarrow huggingface_hub
+      - name: Archive
+        env:
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python us/raw_store.py month ${{ github.event.inputs.month }}
+      - name: Commit
+        # 예전처럼 git 에 들어 있던 달(2026-11)만 해당. 저장소에서 빼는 커밋
+        run: |
+          git diff --cached --quiet && { echo "뺄 것 없음"; exit 0; }
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git commit -q -m "us raw archive: git 에서 원문 뺌 (Releases · 허깅페이스로)"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+      - name: Notify
+        if: failure()
+        env:
+          HOOK: ${{ secrets.DISCORD_WEBHOOK_BOT }}
+        run: |
+          [ -n "$HOOK" ] && curl -s -H "Content-Type: application/json" \
+            -d "{\"content\":\"⚠️ 미국 원문 한 달치 보관 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" "$HOOK" || true

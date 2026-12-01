@@ -1,0 +1,264 @@
+name: 채용공고 일일 점검
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+on:
+  schedule:
+    # 정시 실행은 cron-job.org가 매일 08:00, 18:00(한국시간)에 아래 workflow_dispatch를 눌러서 한다.
+    # GitHub 예약은 몇 시간씩 늦을 수 있어서 예비용: 바로 앞 정시(08시나 18시) 뒤에 이미 돌았으면 아무것도 하지 않는다.
+    - cron: "0 1 * * *"     # 01:00 UTC = 한국시간 10:00
+    - cron: "0 11 * * *"    # 11:00 UTC = 한국시간 20:00
+  workflow_dispatch:         # Actions 탭의 수동 실행 버튼 (cron-job.org도 이걸 누른다)
+    inputs:
+      report:
+        description: "같이 보낼 통계 리포트 (예: 1m 또는 1m,3m,6m). 비워두면 일일 점검만"
+        required: false
+        default: ""
+      sites:
+        description: "돌릴 회사만 (예: toss 또는 toss,coupang,krafton). 비워두면 전부"
+        required: false
+        default: ""
+      repost_forum:
+        description: "이미 올린 HR 포럼 글을 지금 내용으로 고쳐 쓰기만 (다른 채널에는 안 보냄)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write            # 스냅샷·기록 파일을 저장소에 커밋하기 위해 필요
+
+concurrency:
+  group: daily-check         # 두 번 겹쳐 돌지 않게
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+          fetch-depth: 50    # 예비 실행이 마지막 snapshot 커밋 시각을 보려고
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          # 본문이 그림 한 장인 공고(컴투스·트리노드 등)의 글자를 읽는 도구. 못 깔아도 수집은 계속 (그 공고 본문만 빈다)
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-kor || echo "tesseract 설치 실패"
+
+      - name: Skip if already run
+        id: guard
+        if: github.event_name == 'schedule'
+        run: |
+          # 바로 앞 정시(08시나 18시, 한국시간) 뒤에 snapshot 커밋이 있으면 그 정시 실행이 이미 돈 것
+          h=$(TZ=Asia/Seoul date +%H)
+          if [ "$h" -ge 18 ]; then slot="today 18:00"; elif [ "$h" -ge 8 ]; then slot="today 08:00"; else slot="yesterday 18:00"; fi
+          want=$(TZ=Asia/Seoul date -d "$slot" +%s)
+          last=$(git log -1 --format=%ct --grep='^snapshot' || echo 0)
+          if [ "${last:-0}" -ge "$want" ]; then
+            echo "이미 실행됨 ($(TZ=Asia/Seoul date -d @$last '+%F %H:%M')), 예비 실행은 건너뜀"; echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check jobs
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          DISCORD_WEBHOOK_HR_FORUM: ${{ secrets.DISCORD_WEBHOOK_HR_FORUM }}   # hr-공고 (포럼: 공고마다 글 하나)
+          DISCORD_WEBHOOK_HR_CORP: ${{ secrets.DISCORD_WEBHOOK_HR_CORP }}     # hr-대기업
+          DISCORD_WEBHOOK_DAILY: ${{ secrets.DISCORD_WEBHOOK_DAILY }}         # 일일현황
+          DISCORD_WEBHOOK_REPORT: ${{ secrets.DISCORD_WEBHOOK_REPORT }}       # 월간-리포트
+          DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}             # 봇-상태
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}         # 예전 HR 공고 채널 (위 값이 없을 때만)
+          DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}   # 예전 공고 현황 채널 (위 값이 없을 때만)
+          REPORT: ${{ github.event.inputs.report }}
+          SITES: ${{ github.event.inputs.sites }}
+          REPOST_FORUM: ${{ github.event.inputs.repost_forum == 'true' && '1' || '' }}
+        run: python check_jobs.py
+
+      - name: Morning or evening
+        id: slot
+        if: always()
+        # 하루 한 번이면 되는 단계(DART·임원·복리후생·블로그 글)는 아침(15시 전) 실행에서만 돌린다 (2026-11-29, Actions 시간 아끼기)
+        run: echo "am=$([ "$(TZ=Asia/Seoul date +%-H)" -lt 15 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: DART
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'   # 공고 점검이 일부 실패해도 공시 자료는 갱신
+        continue-on-error: true
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DISCORD_WEBHOOK_REPORT: ${{ secrets.DISCORD_WEBHOOK_REPORT }}   # 새 공시가 들어오면 대시보드 링크
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}   # 쿠팡 직원 수(미국 10-K)용, "이름 이메일" 형식. 없으면 직원 수만 빈칸
+        run: python dart.py
+
+      - name: DART executives
+        # 분기 보고서의 임원 명단 (앞 분기와 비교해 새로 온 · 나간 임원). 받은 분기는 다시 안 묻는다
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'
+        continue-on-error: true
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python dart_exec.py
+
+      - name: Benefits
+        # 회사 채용 사이트의 복리후생 페이지를 data/benefits/에 저장 (내용이 바뀐 날만 새 파일)
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'
+        continue-on-error: true
+        run: python benefits.py
+
+      - name: Publish dashboard
+        # docs/를 공개 저장소 Humgut1/hr-dashboard에 올린다 (그 저장소의 GitHub Pages가 대시보드 주소)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then echo "DASHBOARD_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          python us/company_dash.py || echo "미국 회사 분석 자료를 못 만듦 (어제 것 그대로)"
+          cp docs/data.json docs/.nojekyll /tmp/dashboard/
+          mkdir -p /tmp/dashboard/company && cp docs/company/us.json /tmp/dashboard/company/   # 미국 회사 분석 (회사·분기 숫자만이라 공개)
+          python lock.py --pages /tmp/dashboard   # 모든 화면 파일 (메뉴 nav.js · market/ · company/ · game/ · org/ · bank/ · 예전 주소 넘기기)
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "update $(TZ=Asia/Seoul date +%F)"; git push -q; }
+
+      - name: Taxonomy todo
+        # 통합표 직군·직무를 못 정한 열린 사무직 공고(한국+미국)를 data/taxonomy_todo.csv 에 모은다
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        run: python taxonomy_todo.py
+
+      - name: DB check
+        # CSV 로 data/hr.db 를 만들어 보고 숫자가 맞는지 본다 (DB 파일은 안 올림. 쓰는 DB 는 PC 넥슨 작업 뒤에 만든다)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        run: python db.py --check
+
+      - name: Publish explore
+        # 바로 위에서 만든 hr.db 로 '골라 보기' 집계(docs/explore/cube.json)를 만들어 공개 저장소 explore/ 에 올린다 (묶은 숫자만)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+        run: |
+          python explore.py
+          python insights.py   # 주제별 분석 docs/explore/insights/<주>.json (주마다 파일이 남아 지난 주도 볼 수 있음)
+          python game_dash.py || echo "게임 대시보드 자료 실패"   # 게임산업 숫자 docs/explore/game.json (game/index.html 이 읽음, 묶은 숫자만)
+          if [ -z "$DEPLOY_KEY" ]; then echo "DASHBOARD_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/dashboard
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          mkdir -p /tmp/dashboard/explore
+          cp -r docs/explore/. /tmp/dashboard/explore/   # cube.json·insights/·game.json + 예전 주소 넘기기 파일 (지난 주 파일은 지우지 않음)
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "explore $(TZ=Asia/Seoul date +%F)"; git push -q; }
+
+      - name: Reports
+        # 국내 월간 · 분기 · 미국 월간 리포트 (hr.db 로). 기간 중엔 미리보기, 낼 날이 되면 확정해서 월간-리포트 채널로 한 번 보냄.
+        # docs/reports/ 를 공개 저장소 reports/ 에 올린다 (묶은 숫자만, 사람 이름 · 원본 공고 없음)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_REPORT: ${{ secrets.DISCORD_WEBHOOK_REPORT }}
+          DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}
+          DISCORD_WEBHOOK_US: ${{ secrets.DISCORD_WEBHOOK_US }}   # america 포럼 (미국 월간)
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+        run: |
+          python reports_run.py || echo "리포트 일부 실패 (나머지는 올림)"
+          if [ -z "$DEPLOY_KEY" ]; then echo "DASHBOARD_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/dashboard
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          mkdir -p /tmp/dashboard/reports
+          cp -r docs/reports/. /tmp/dashboard/reports/
+          cp docs/nav.js /tmp/dashboard/
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "reports $(TZ=Asia/Seoul date +%F)"; git push -q; }
+
+      - name: Game watch
+        # 게임 업종 소식(신규·마감)과 신호(새 조직·프로젝트 채용 시작, 채용 급증·급감, 국민연금 인원 추세)를 게임 채널로. 같은 소식은 하루 한 번만
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_GAME: ${{ secrets.DISCORD_WEBHOOK_GAME }}
+        run: python game_watch.py
+
+      - name: Toss articles
+        # 토스 커리어 아티클 새 글 받기 → 조직표(org_map.csv)에 없는 조직 이름을 data/toss_article_todo.csv 에 쌓는다
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'
+        continue-on-error: true
+        run: python toss_articles.py
+
+      - name: Daangn articles
+        # 당근 블로그 새 글 받기 → 조직도에 붙일 글 목록(mentions.csv) + 없는 조직 이름은 data/daangn_article_todo.csv
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'
+        continue-on-error: true
+        run: python daangn_articles.py
+
+      - name: Org chart
+        # 공고 → 조직 (토스·당근·크래프톤·카카오·넥슨·쿠팡·무신사). docs/org.json·data/org_todo.csv 를 새로 쓴다 (org.json 은 공개 저장소로 안 보냄)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        run: python org.py
+
+      - name: Publish private
+        # 조직도 · 공고뱅크 · 게임 기록장을 비밀번호로 잠가서 공개 저장소에 올린다 (lock.py). 원본 JSON 은 안 올리고 p/*.bin (암호문)만 올림
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+          PRIVATE_PASSWORD: ${{ secrets.PRIVATE_PASSWORD }}
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}   # 미국 원문 받기 (Releases us-raw-*)
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$PRIVATE_PASSWORD" ]; then echo "DASHBOARD_DEPLOY_KEY 나 PRIVATE_PASSWORD 가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/dashboard
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          python us/raw_store.py pull || echo "미국 원문 받기 실패"
+          python us/job_bank_us.py || echo "미국 공고뱅크 자료를 못 만듦"   # 미국 공고 목록·본문 (git 에 안 올리고 여기서 매번 만든다)
+          python lock.py /tmp/dashboard
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "private $(TZ=Asia/Seoul date +%F)"; git push -q; }
+
+      - name: Weekly report
+        # 월요일 아침 실행에서만 지난주(월~일) 국내 주간 리포트를 hr.db 로 만들어 월간-리포트 채널로 보낸다 (주마다 한 번)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_REPORT: ${{ secrets.DISCORD_WEBHOOK_REPORT }}
+          DISCORD_WEBHOOK_DAILY: ${{ secrets.DISCORD_WEBHOOK_DAILY }}
+          DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}
+        run: python weekly.py
+
+      - name: Save snapshot
+        if: always() && steps.guard.outputs.skip != 'true'   # 한 회사가 실패해도 나머지 회사 기록은 저장
+        run: |
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add data/ reports/ docs/ 2>/dev/null || git add data/
+          git diff --cached --quiet || git commit -m "snapshot $(TZ=Asia/Seoul date +%F)"
+          # 두 실행이 겹치면 리포트 같은 다시 만드는 파일이 부딪힌다 (2026-11-25). 그땐 방금 만든 쪽을 남긴다.
+          git pull --rebase || { git rebase --abort; git pull --rebase -X theirs; }
+          git push

@@ -1,0 +1,62 @@
+name: DART 후보 회사 비교
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+on:
+  workflow_dispatch:         # 수동 실행만: 추가할 회사를 고를 때 무신사와 직원·매출·연봉을 비교한다
+    inputs:
+      year:
+        description: "사업보고서 연도 (비워두면 2025)"
+        required: false
+        default: ""
+      find:
+        description: "계열사 찾기: 이름 일부를 쉼표로 (예: 토스뱅크,네오플). 비워두면 무신사 비교"
+        required: false
+        default: ""
+      invest:
+        description: "자회사 찾기: DART 고유번호를 쉼표로 (예: 00907864). 타법인출자현황을 보여준다"
+        required: false
+        default: ""
+      accounts:
+        description: "재무표 계정 이름 보기: DART 고유번호를 쉼표로 (예: 00126256). 연도는 위 year, 보고서는 report"
+        required: false
+        default: ""
+      report:
+        description: "accounts 와 같이: 11013 1분기 · 11012 반기 · 11014 3분기 · 11011 사업보고서 (비워두면 3분기)"
+        required: false
+        default: ""
+      audit:
+        description: "감사보고서 읽기 시험 (dart.py의 AUDIT 회사)"
+        type: boolean
+        default: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Compare
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          YEAR: ${{ github.event.inputs.year }}
+          FIND: ${{ github.event.inputs.find }}
+          INVEST: ${{ github.event.inputs.invest }}
+          ACCOUNTS: ${{ github.event.inputs.accounts }}
+          REPORT: ${{ github.event.inputs.report }}
+          AUDIT: ${{ github.event.inputs.audit == 'true' && '1' || '' }}
+        run: python dart_screen.py

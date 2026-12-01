@@ -1,0 +1,47 @@
+name: 비공개 화면 다시 잠그기
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+# 비밀번호(PRIVATE_PASSWORD)를 바꾼 뒤 바로 적용할 때 누르는 버튼. 수집·디스코드 알림 없이,
+# 저장소에 있는 docs/ 자료(조직도 · 공고뱅크 · 게임 기록장)를 새 비밀번호로 잠가서 공개 저장소에 올리기만 한다.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: daily-check         # 매일 작업과 겹치지 않게
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Publish private
+        env:
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+          PRIVATE_PASSWORD: ${{ secrets.PRIVATE_PASSWORD }}
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}   # 미국 원문 받기 (Releases us-raw-*)
+        run: |
+          if [ -z "$DEPLOY_KEY" ] || [ -z "$PRIVATE_PASSWORD" ]; then echo "DASHBOARD_DEPLOY_KEY 나 PRIVATE_PASSWORD 가 없음"; exit 1; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          python us/raw_store.py pull || echo "미국 원문 받기 실패"
+          python us/job_bank_us.py || echo "미국 공고뱅크 자료를 못 만듦"
+          python lock.py /tmp/dashboard
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "private $(TZ=Asia/Seoul date +%F) (비밀번호 바꿈)"; git push -q; }

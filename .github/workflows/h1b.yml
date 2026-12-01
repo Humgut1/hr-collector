@@ -1,0 +1,62 @@
+name: 미국 H-1B 신청(LCA) 수집
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+# 노동부가 분기마다 올리는 H-1B 신청 공개 파일을 받아 data/us/h1b 에 쌓아요. us/h1b.py 설명 참고.
+# 분기 파일은 한 번 나오면 안 바뀌어서, 새 파일이 있는지만 매주 봐요.
+on:
+  schedule:
+    - cron: "0 0 * * 1"      # 월요일 00:00 UTC = 한국시간 월요일 09:00
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "받은 분기도 전부 다시 만들기 (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write            # data/us/h1b 커밋
+
+concurrency:
+  group: h1b
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -q -r requirements.txt curl_cffi python-calamine
+
+      - name: Collect
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          args=""
+          [ "${{ github.event.inputs.all }}" = "true" ] && args="--all"
+          python us/h1b.py $args | tee run.txt
+          { echo '```'; cat run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add data/us/h1b
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -m "h1b snapshot $(date -u +%F)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done

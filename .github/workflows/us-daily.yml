@@ -1,0 +1,144 @@
+name: 미국 대기업 공고 수집
+# 공개 수집 저장소 hr-collector 에서 돈다 (공개 저장소는 Actions 시간 제한 없음, 2026-12-01).
+# 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 여기서는 그걸 받아 돌린 뒤 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+on:
+  schedule:
+    - cron: "0 22 * * *"     # 22:00 UTC = 한국시간 아침 07:00 (미국 오후). 스타벅스 매장직은 개수만 (목록은 안 받음)
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "돌릴 회사만 (예: amd,ti). 비워두면 64곳 전부"
+        required: false
+        default: ""
+      full:
+        description: "스타벅스 매장직(약 2만 건) 목록까지 전부 받기 (1시간 넘게 걸림)"
+        type: boolean
+        default: false
+      budget:
+        description: "본문 받기에 쓸 시간(분). 남은 본문은 다음 실행 때 이어서"
+        required: false
+        default: "10"
+      weekly:
+        description: "끝나고 주간 리포트를 america 포럼에 올리기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write            # data/us 커밋, Releases에 엑셀 올리기
+
+concurrency:
+  group: us-daily
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: Humgut1/jd-bot
+  DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}     # jd-bot 읽기·쓰기 (커밋 올리기, Releases)
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt pandas openpyxl scikit-learn curl_cffi
+
+      - name: Mark raw
+        # 원문은 git 에 안 올리고 Releases us-raw-YYYY-MM 에 둔다 (us/raw_store.py). 수집 전 파일 크기를 적어 둠
+        run: python us/raw_store.py mark
+
+      - name: Collect
+        env:
+          DISCORD_WEBHOOK_US: ${{ secrets.DISCORD_WEBHOOK_US }}         # america 포럼: 주간 리포트만
+          DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}       # 봇-상태: 수집 문제 알림만
+          DISCORD_WEBHOOK_DAILY: ${{ secrets.DISCORD_WEBHOOK_DAILY }}
+        run: |
+          args="--budget ${{ github.event.inputs.budget || '10' }}"
+          [ -n "${{ github.event.inputs.only }}" ] && args="$args --only ${{ github.event.inputs.only }}"
+          if [ "${{ github.event.inputs.full }}" = "true" ]; then   # 손으로 켤 때만 (매장직은 안 받기로 함, 2026-11-08)
+            args="$args --full"
+          fi
+          if [ "${{ github.event.inputs.weekly }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = "7" ]; }; then
+            args="$args --weekly"   # 매주 월요일 07:00 (한국) america 포럼에 주간 리포트
+          fi
+          python us/run_us.py $args
+
+      - name: Raw to Releases
+        # 이번에 새로 쓴 원문만 묶어서 Releases us-raw-YYYY-MM 에 올림 (매달 1일 raw-archive.yml 이 한 달치로 합침)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+        run: python us/raw_store.py push
+
+      - name: SEC 실적 (새 10-Q·10-K 가 있는 회사만)
+        if: always()
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python us/sec.py || echo "SEC 실패 (다음 날 다시)"
+
+      - name: Job explorer (weekly)
+        # 직무 한판 페이지 (내부용). 주간 리포트 날에만 만든다. 저장소엔 커밋하지 않고 아래에서 Releases에 올림
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+        run: |
+          if [ "${{ github.event.inputs.weekly }}" = "true" ] || [ "$(date -u +%u)" = "7" ]; then
+            python us/raw_store.py pull   # 지난 원문 받기 (explorer 가 본문을 읽음)
+            python us/explorer.py
+          fi
+
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add data/us docs/reports
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -m "us snapshot $(date -u +%F)"
+          # 국내 실행과 겹쳐 리포트 목록(index.json)이 부딪히면 방금 만든 쪽을 남긴다 (목록은 다음 실행에서 다시 짬)
+          for i in 1 2 3; do { git pull --rebase || { git rebase --abort; git pull --rebase -X theirs; }; } && git push && break; sleep 5; done
+
+      - name: Publish weekly report
+        # 주간 리포트(docs/reports/us-weekly)를 공개 저장소 reports/ 에 올린다. 묶은 숫자만 (공고 하나하나 · 엑셀은 안 올림)
+        if: always()
+        env:
+          DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+        run: |
+          [ -d docs/reports/us-weekly ] || { echo "주간 리포트 없음"; exit 0; }
+          if [ -z "$DEPLOY_KEY" ]; then echo "DASHBOARD_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
+          rm -rf /tmp/dashboard
+          git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
+          mkdir -p /tmp/dashboard/reports
+          cp -r docs/reports/. /tmp/dashboard/reports/
+          cp docs/nav.js /tmp/dashboard/
+          cd /tmp/dashboard
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "us weekly report $(TZ=Asia/Seoul date +%F)"; git push -q; }
+
+      - name: Excel to Releases
+        # 엑셀은 저장소에 커밋하지 않고(용량) Releases의 us-latest에 덮어쓴다
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+        run: |
+          f=data/us/excel/us_jobs_latest.xlsx
+          [ -f "$f" ] || { echo "엑셀 없음"; exit 0; }
+          gh release view us-latest >/dev/null 2>&1 || \
+            gh release create us-latest --title "미국 대기업 공고 엑셀" --notes "매일 자동으로 덮어씀. 원문은 data/us/raw" --latest=false
+          gh release upload us-latest "$f" --clobber
+          h=data/us/excel/us_explorer.html
+          [ -f "$h" ] && gh release upload us-latest "$h" --clobber || true
