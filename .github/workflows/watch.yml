@@ -1,0 +1,51 @@
+name: 지켜보기 주 1회 세기
+# 공개 수집 저장소 hr-collector 에서 돈다. 코드와 자료는 비공개 Humgut1/jd-bot 에 있고, 결과를 jd-bot 에 다시 올린다 (비밀값 JDBOT_TOKEN).
+
+# 수집 기준에서 공고 수(5건)만 모자란 '지켜보기' 곳을 주 1회 다시 세요. data/universe/startup_watch.py 설명 참고.
+# 5건을 넘은 곳이 있으면 봇-상태 채널에 '올릴 후보'로 알려요.
+on:
+  schedule:
+    - cron: "30 0 * * 1"     # 월요일 00:30 UTC = 한국시간 월요일 09:30
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Humgut1/jd-bot           # 비공개 자료 저장소 (코드도 여기)
+          token: ${{ secrets.JDBOT_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -q -r requirements.txt curl_cffi
+
+      - name: Count
+        env:
+          PYTHONUTF8: "1"
+          DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}
+        run: |
+          python data/universe/startup_watch.py | tee run.txt
+          { echo '```'; cat run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add data/universe/startup_watch.csv data/universe/startup_watch_now.csv
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -m "watch count $(date -u +%F)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
