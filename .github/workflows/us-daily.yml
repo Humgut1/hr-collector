@@ -136,7 +136,7 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "us weekly report $(TZ=Asia/Seoul date +%F)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "us weekly report $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
 
       - name: Excel to Releases
         # 엑셀은 저장소에 커밋하지 않고(용량) Releases의 us-latest에 덮어쓴다

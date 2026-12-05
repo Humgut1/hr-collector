@@ -139,7 +139,7 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "update $(TZ=Asia/Seoul date +%F)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "update $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
 
       - name: Taxonomy todo
         # 통합표 직군·직무를 못 정한 열린 사무직 공고(한국+미국)를 data/taxonomy_todo.csv 에 모은다
@@ -207,7 +207,7 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "explore $(TZ=Asia/Seoul date +%F)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "explore $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
 
       - name: Reports
         # 국내 월간 · 분기 · 미국 월간 리포트 (hr.db 로). 기간 중엔 미리보기, 낼 날이 되면 확정해서 월간-리포트 채널로 한 번 보냄.
@@ -233,7 +233,7 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "reports $(TZ=Asia/Seoul date +%F)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "reports $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
 
       - name: Game watch
         # 게임 업종 소식(신규·마감)과 신호(새 조직·프로젝트 채용 시작, 채용 급증·급감, 국민연금 인원 추세)를 게임 채널로. 같은 소식은 하루 한 번만
@@ -282,7 +282,7 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "private $(TZ=Asia/Seoul date +%F)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "private $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
 
       - name: Weekly report
         # 월요일 아침 실행에서만 지난주(월~일) 국내 주간 리포트를 hr.db 로 만들어 월간-리포트 채널로 보낸다 (주마다 한 번)

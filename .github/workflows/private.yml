@@ -44,4 +44,4 @@ jobs:
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || { git commit -q -m "private $(TZ=Asia/Seoul date +%F) (비밀번호 바꿈)"; git push -q; }
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "private $(TZ=Asia/Seoul date +%F) (비밀번호 바꿈)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
