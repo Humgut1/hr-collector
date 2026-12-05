@@ -167,6 +167,25 @@ jobs:
           gh release view db-latest >/dev/null 2>&1 ||             gh release create db-latest --title "hr.db (매일 덮어씀)" --notes "CSV 로 다시 만든 SQLite DB. gunzip hr.db.gz 뒤 data/hr.db 로 두면 됨. 만드는 법: python db.py" --latest=false
           gh release upload db-latest /tmp/hr.db.gz --clobber
 
+      - name: Korean raw to Releases
+        # 한국 공고 본문(data/*/jd/달.jsonl)을 달별 묶음으로 jd-bot Releases 의 kr-raw 에 올린다 (git 말고 한 곳 더 보관).
+        # 이번 달 묶음은 매일 덮어쓰고, 달 첫 사흘은 지난달 묶음도 한 번 더 올려 끝맺는다.
+        if: always() && steps.guard.outputs.skip != 'true' && steps.slot.outputs.am == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
+        run: |
+          MONTHS="$(TZ=Asia/Seoul date +%Y-%m)"
+          [ "$(TZ=Asia/Seoul date +%-d)" -le 3 ] && MONTHS="$MONTHS $(TZ=Asia/Seoul date -d '5 days ago' +%Y-%m)"
+          gh release view kr-raw >/dev/null 2>&1 || gh release create kr-raw --title "한국 공고 본문 (달별 묶음)" --notes "data/*/jd/YYYY-MM.jsonl 달별 묶음. 저장소 맨 위에서 tar xzf 로 풀면 제자리에 놓인다." --latest=false
+          for M in $MONTHS; do
+            find data -path data/us -prune -o -path '*/jd/*' \( -name "$M.jsonl" -o -name index.json \) -print > /tmp/kr.lst
+            [ -s /tmp/kr.lst ] || continue
+            tar czf "/tmp/kr_jd_$M.tar.gz" -T /tmp/kr.lst
+            ls -l "/tmp/kr_jd_$M.tar.gz"
+            gh release upload kr-raw "/tmp/kr_jd_$M.tar.gz" --clobber
+          done
+
       - name: Publish explore
         # 바로 위에서 만든 hr.db 로 '골라 보기' 집계(docs/explore/cube.json)를 만들어 공개 저장소 explore/ 에 올린다 (묶은 숫자만)
         if: always() && steps.guard.outputs.skip != 'true'

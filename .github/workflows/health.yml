@@ -48,9 +48,10 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           python coverage.py --days 7 | tee -a "$GITHUB_STEP_SUMMARY"
+          python taxonomy_version.py | tee -a "$GITHUB_STEP_SUMMARY"   # 분류표가 바뀐 날만 한 줄 적음
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
-          git add data/coverage.csv data/stale.csv docs/coverage.json
+          git add data/coverage.csv data/stale.csv docs/coverage.json data/taxonomy_versions.csv
           if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
           git commit -q -m "coverage $(TZ=Asia/Seoul date +%F)"
           for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
