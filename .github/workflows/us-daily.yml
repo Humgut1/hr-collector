@@ -5,8 +5,13 @@ name: 미국 대기업 공고 수집
 on:
   schedule:
     - cron: "0 22 * * *"     # 22:00 UTC = 한국시간 아침 07:00 (미국 오후). 스타벅스 매장직은 개수만 (목록은 안 받음)
+    - cron: "0 3 * * *"      # 03:00 UTC = 한국시간 낮 12:00. 아침 실행에서 못 읽은 회사만 다시 읽는다 (--retry-failed)
   workflow_dispatch:
     inputs:
+      retry:
+        description: "가장 최근 실행에서 못 읽은 회사만 다시 읽기"
+        type: boolean
+        default: false
       only:
         description: "돌릴 회사만 (예: amd,ti). 비워두면 64곳 전부"
         required: false
@@ -32,6 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  RETRY: ${{ (github.event.schedule == '0 3 * * *' || github.event.inputs.retry == 'true') && '1' || '' }}
   DATA_REPO: Humgut1/jd-bot
   DATA_TOKEN: ${{ secrets.JDBOT_TOKEN }}
 
@@ -68,7 +74,9 @@ jobs:
           if [ "${{ github.event.inputs.full }}" = "true" ]; then   # 손으로 켤 때만 (매장직은 안 받기로 함, 2026-11-08)
             args="$args --full"
           fi
-          if [ "${{ github.event.inputs.weekly }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = "7" ]; }; then
+          if [ -n "$RETRY" ]; then
+            args="$args --retry-failed --no-discord"   # 못 읽은 회사만 다시. 알림은 15시 점검이 한다
+          elif [ "${{ github.event.inputs.weekly }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = "7" ]; }; then
             args="$args --weekly"   # 매주 월요일 07:00 (한국) america 포럼에 주간 리포트
           fi
           python us/run_us.py $args
@@ -92,6 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}
         run: |
+          if [ -n "$RETRY" ]; then echo "다시 읽기 실행이라 건너뜀"; exit 0; fi
           if [ "${{ github.event.inputs.weekly }}" = "true" ] || [ "$(date -u +%u)" = "7" ]; then
             python us/raw_store.py pull   # 지난 원문 받기 (explorer 가 본문을 읽음)
             python us/explorer.py

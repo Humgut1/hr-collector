@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: read           # 덮은 비율 기록은 JDBOT_TOKEN 으로 jd-bot 에 올린다
   actions: read            # 워크플로 실행 기록 읽기
 
 env:
@@ -20,7 +20,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -32,11 +32,33 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install -q requests
+        run: pip install -q -r requirements.txt curl_cffi
+
+      - name: Collector tests
+        # 저장해 둔 응답으로 수집기를 다시 돌려 본다 (tests/replay.py, 인터넷 안 씀). 결과는 아래 Check 가 봇-상태로 알린다
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python tests/replay.py > /tmp/replay.txt 2>&1 || true
+          grep -v "^✅" /tmp/replay.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage
+        # 모으려던 곳 중 제대로 읽은 곳 비율 · 사흘 넘게 못 읽는 곳 (coverage.py). 여기 한 곳에서만 써서 올린다 (부딪힘 없게)
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python coverage.py --days 7 | tee -a "$GITHUB_STEP_SUMMARY"
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add data/coverage.csv data/stale.csv docs/coverage.json
+          if git diff --cached --quiet; then echo "바뀐 것 없음"; exit 0; fi
+          git commit -q -m "coverage $(TZ=Asia/Seoul date +%F)"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
 
       - name: Check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}
           PYTHONUTF8: "1"
+          REPLAY_OUT: /tmp/replay.txt
         run: python health_check.py | tee -a "$GITHUB_STEP_SUMMARY"
