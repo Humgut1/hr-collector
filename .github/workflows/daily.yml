@@ -132,6 +132,7 @@ jobs:
           git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
           python us/company_dash.py || echo "미국 회사 분석 자료를 못 만듦 (어제 것 그대로)"
           cp docs/data.json docs/.nojekyll /tmp/dashboard/
+          python today_page.py && cp docs/today.json /tmp/dashboard/ || echo "오늘 바뀐 것 자료를 못 만듦 (어제 것 그대로)"   # 회사별 변동 숫자 (today/index.html 이 읽음, NOTIFY_PLAN.md ①)
           [ -f docs/coverage.json ] && cp docs/coverage.json /tmp/dashboard/   # 매일 덮은 비율 (곳 수만, coverage.py · health.yml 이 만듦)
           mkdir -p /tmp/dashboard/company && cp docs/company/us.json /tmp/dashboard/company/   # 미국 회사 분석 (회사·분기 숫자만이라 공개)
           python lock.py --pages /tmp/dashboard   # 모든 화면 파일 (메뉴 nav.js · market/ · company/ · game/ · org/ · bank/ · 예전 주소 넘기기)
