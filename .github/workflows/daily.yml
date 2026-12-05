@@ -83,6 +83,7 @@ jobs:
           DISCORD_WEBHOOK_DAILY: ${{ secrets.DISCORD_WEBHOOK_DAILY }}         # 일일현황
           DISCORD_WEBHOOK_REPORT: ${{ secrets.DISCORD_WEBHOOK_REPORT }}       # 월간-리포트
           DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}             # 봇-상태
+          DISCORD_WEBHOOK_SIGNAL: ${{ secrets.DISCORD_WEBHOOK_SIGNAL }}       # 신호 (없으면 일일현황으로)
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}         # 예전 HR 공고 채널 (위 값이 없을 때만)
           DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}   # 예전 공고 현황 채널 (위 값이 없을 때만)
           REPORT: ${{ github.event.inputs.report }}
