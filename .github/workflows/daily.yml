@@ -194,7 +194,9 @@ jobs:
         continue-on-error: true
         env:
           DEPLOY_KEY: ${{ secrets.DASHBOARD_DEPLOY_KEY }}
+          GH_TOKEN: ${{ secrets.JDBOT_TOKEN }}   # 미국 원문 받기 (Releases us-raw-*)
         run: |
+          python us/raw_store.py pull || echo "미국 원문 받기 실패"   # insights.py · job_card.py 가 미국 본문에서 역량 낱말을 센다 (12-01 원문이 git 밖으로 나간 뒤 이게 뒤에 있어서 미국 역량 표가 비었음)
           python explore.py
           python insights.py   # 주제별 분석 docs/explore/insights/<주>.json (주마다 파일이 남아 지난 주도 볼 수 있음)
           python game_dash.py || echo "게임 대시보드 자료 실패"   # 게임산업 숫자 docs/explore/game.json (game/index.html 이 읽음, 묶은 숫자만)
