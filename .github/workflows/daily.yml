@@ -206,12 +206,30 @@ jobs:
           git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
           mkdir -p /tmp/dashboard/explore
           cp -r docs/explore/. /tmp/dashboard/explore/   # cube.json·insights/·game.json + 예전 주소 넘기기 파일 (지난 주 파일은 지우지 않음)
-          mkdir -p /tmp/dashboard/helper /tmp/dashboard/posts/kr-vs-us && cp docs/helper/titles.json docs/helper/jdcheck.json docs/helper/jobcard.json /tmp/dashboard/helper/ && cp docs/posts/kr-vs-us/index.html /tmp/dashboard/posts/kr-vs-us/   # JD 도우미 자료 · 첫 글
           cd /tmp/dashboard
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add -A
           git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "explore $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }   # 기록 없이 마지막 모습 한 장만 올린다 (STORAGE_PLAN.md, 2026-12-06)
+
+      - name: Publish JD helper
+        # 서비스 사이트(JD 도우미)를 따로 구워 공개 저장소 Humgut1/jd-helper 에 올린다 (첫 화면 · JD 도우미 · 읽을거리 · 세는 법. 묶은 숫자만, 개인 작업 화면 없음)
+        if: always() && steps.guard.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          DEPLOY_KEY: ${{ secrets.JDHELPER_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then echo "JDHELPER_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/jdhelper && chmod 600 ~/.ssh/jdhelper
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/jdhelper -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 git@github.com:Humgut1/jd-helper.git /tmp/jdhelper
+          python service_site.py /tmp/jdhelper --name "JD 도우미" --issues https://github.com/Humgut1/jd-helper/issues/new
+          cd /tmp/jdhelper
+          touch .nojekyll
+          git config user.name "jobs-bot"
+          git config user.email "jobs-bot@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { C=$(git commit-tree "$(git write-tree)" -m "update $(TZ=Asia/Seoul date +%F)"); git push -q --force-with-lease=main:"$(git rev-parse HEAD)" origin "$C:refs/heads/main"; }
 
       - name: Reports
         # 국내 월간 · 분기 · 미국 월간 리포트 (hr.db 로). 기간 중엔 미리보기, 낼 날이 되면 확정해서 월간-리포트 채널로 한 번 보냄.
