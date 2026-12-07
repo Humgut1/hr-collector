@@ -198,6 +198,7 @@ jobs:
           python explore.py
           python insights.py   # 주제별 분석 docs/explore/insights/<주>.json (주마다 파일이 남아 지난 주도 볼 수 있음)
           python game_dash.py || echo "게임 대시보드 자료 실패"   # 게임산업 숫자 docs/explore/game.json (game/index.html 이 읽음, 묶은 숫자만)
+          { python title_names.py && python job_card.py && python helper_data.py && python trend_post.py; } || echo "JD 도우미 자료를 못 만듦 (저장소에 있는 것 그대로)"   # docs/helper/*.json · docs/posts/ (묶은 숫자만. 본문 비교 jd_compare.json 은 PC 에서 가끔 다시 셈)
           if [ -z "$DEPLOY_KEY" ]; then echo "DASHBOARD_DEPLOY_KEY가 없어서 건너뜀"; exit 0; fi
           mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/dashboard && chmod 600 ~/.ssh/dashboard
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/dashboard -o StrictHostKeyChecking=accept-new"
@@ -205,6 +206,7 @@ jobs:
           git clone -q --depth 1 git@github.com:Humgut1/hr-dashboard.git /tmp/dashboard
           mkdir -p /tmp/dashboard/explore
           cp -r docs/explore/. /tmp/dashboard/explore/   # cube.json·insights/·game.json + 예전 주소 넘기기 파일 (지난 주 파일은 지우지 않음)
+          mkdir -p /tmp/dashboard/helper /tmp/dashboard/posts/kr-vs-us && cp docs/helper/titles.json docs/helper/jdcheck.json docs/helper/jobcard.json /tmp/dashboard/helper/ && cp docs/posts/kr-vs-us/index.html /tmp/dashboard/posts/kr-vs-us/   # JD 도우미 자료 · 첫 글
           cd /tmp/dashboard
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
