@@ -70,6 +70,7 @@ jobs:
           h=$(TZ=Asia/Seoul date +%H)
           if [ "$h" -ge 18 ]; then slot="today 18:00"; elif [ "$h" -ge 8 ]; then slot="today 08:00"; else slot="yesterday 18:00"; fi
           want=$(TZ=Asia/Seoul date -d "$slot" +%s)
+          # 회사 몇 곳만 손으로 다시 돌린 것은 'partial snapshot' 으로 저장되니 여기서 세지 않는다 (2026-12-08 저녁 수집이 그래서 통째로 빠졌다)
           last=$(git log -1 --format=%ct --grep='^snapshot' || echo 0)
           if [ "${last:-0}" -ge "$want" ]; then
             echo "이미 실행됨 ($(TZ=Asia/Seoul date -d @$last '+%F %H:%M')), 예비 실행은 건너뜀"; echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -328,11 +329,15 @@ jobs:
 
       - name: Save snapshot
         if: always() && steps.guard.outputs.skip != 'true'   # 한 회사가 실패해도 나머지 회사 기록은 저장
+        env:
+          SITES: ${{ github.event.inputs.sites }}
         run: |
           git config user.name "jobs-bot"
           git config user.email "jobs-bot@users.noreply.github.com"
           git add data/ reports/ docs/ 2>/dev/null || git add data/
-          git diff --cached --quiet || git commit -m "snapshot $(TZ=Asia/Seoul date +%F)"
+          # 회사 몇 곳만 돌린 실행은 이름을 달리해서, 예약 실행이 '이미 돌았다'고 건너뛰지 않게 한다
+          if [ -n "$SITES" ]; then msg="partial snapshot $(TZ=Asia/Seoul date +%F) ($SITES)"; else msg="snapshot $(TZ=Asia/Seoul date +%F)"; fi
+          git diff --cached --quiet || git commit -m "$msg"
           # 두 실행이 겹치면 리포트 같은 다시 만드는 파일이 부딪힌다 (2026-11-25). 그땐 방금 만든 쪽을 남긴다.
           git pull --rebase || { git rebase --abort; git pull --rebase -X theirs; }
           git push
