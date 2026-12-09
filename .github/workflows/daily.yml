@@ -226,6 +226,8 @@ jobs:
           mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/jdhelper && chmod 600 ~/.ssh/jdhelper
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/jdhelper -o StrictHostKeyChecking=accept-new"
           git clone -q --depth 1 git@github.com:Humgut1/jd-helper.git /tmp/jdhelper
+          # JD 고쳐줘! 옆에 띄우는 예시 공고를 방금 만든 hr.db · 미국 원문으로 새로 고른다 (회사 이름 · 주소 · 메일 · 전화번호 가림). 못 만들면 올려 둔 것을 그대로 둔다
+          rm -rf /tmp/jdex; { [ -f data/hr.db ] && timeout 1200 python jd_examples.py /tmp/jdex && [ "$(ls /tmp/jdex | wc -l)" -ge 50 ] && rm -rf data/jd_examples && mv /tmp/jdex data/jd_examples; } || echo "예시 공고를 못 만듦 (올려 둔 것 그대로)"
           python service_site.py /tmp/jdhelper --name "JD 도우미" --issues https://github.com/Humgut1/jd-helper/issues/new
           cd /tmp/jdhelper
           touch .nojekyll
