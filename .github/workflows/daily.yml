@@ -343,3 +343,15 @@ jobs:
           # 두 실행이 겹치면 리포트 같은 다시 만드는 파일이 부딪힌다 (2026-11-25). 그땐 방금 만든 쪽을 남긴다.
           git pull --rebase --autostash || { git rebase --abort; git pull --rebase --autostash -X theirs; }
           git push
+
+      - name: Tell when failed
+        # 실행이 실패로 끝나면 바로 봇-상태에 한 줄 (2026-12-10: 저장 단계가 아침 4번 멈췄는데 15시 점검 전까지 몰랐음)
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_BOT: ${{ secrets.DISCORD_WEBHOOK_BOT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$DISCORD_WEBHOOK_BOT" ] || exit 0
+          text="🚨 $(TZ=Asia/Seoul date '+%m-%d %H:%M') 채용공고 수집이 실패로 끝남 (자료가 저장 안 됐을 수 있음) <$RUN_URL>"
+          curl -sS -o /dev/null -X POST -H "Content-Type: application/json" \
+            -d "$(python -c 'import json,sys; print(json.dumps({"content": sys.argv[1], "flags": 4}))' "$text")" "$DISCORD_WEBHOOK_BOT" || true
